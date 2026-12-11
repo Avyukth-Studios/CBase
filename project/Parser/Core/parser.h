@@ -25,6 +25,17 @@ class Parser {
         std::unordered_map<std::string, std::pair<std::string, std::size_t>> FunctionAliases;
 };
 
+class ClassDeclaration
+{
+  public:
+    void ParseClassDeclaration(int& i);
+    void ParseClassField(int& i);
+    bool ParseClassInstance(int& i, ASTnode::Node& instance);
+    ASTnode::Node ClassNode = ASTnode::MakeNode(ASTnode::CLASS_DECL, "");
+    ASTnode::Node FieldNode = ASTnode::MakeNode(ASTnode::CLASS_FIELD, "");
+    std::string ClassName;
+};
+
 class ControlFlowStatement
 {
   public:
@@ -84,10 +95,11 @@ class ImportDeclaration {
 
 class FunctionDeclaration {
     public:
-        void ParseFunctionDeclaration(int& i);
+        void ParseFunctionDeclaration(int& i, bool allowTypedArguments = false,
+                                      const std::string& owningClass = "");
         bool ParseFunctionBody(int& i);
-        bool ParseArguments(int& i);
-        void ParseVariableDeclFunc(int& i);
+        bool ParseArguments(int& i, bool allowTypedArguments = false);
+        void ParseVariableDeclFunc(int& i, bool allowTypedArguments = false);
         ASTnode::Node FunctionDeclarationNode = ASTnode::MakeNode(ASTnode::FUNCTION_DECL, "");
         ASTnode::Node FunctionName = ASTnode::MakeNode(ASTnode::FUNCTION_NAME, "");
         ASTnode::Node FunctionAlias = ASTnode::MakeNode(ASTnode::FUNCTION_ALIAS, "");

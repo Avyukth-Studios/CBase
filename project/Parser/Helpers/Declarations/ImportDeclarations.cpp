@@ -12,8 +12,9 @@ void ImportDeclaration::ParseImportDeclaration(int& i,const std::string& input) 
     }
     ++i;
     if (i < 0 || static_cast<size_t>(i) >= Lexer::tokens.size() ||
-        Lexer::tokens[static_cast<size_t>(i)].TokenType != Lexer::STRING) {
-        std::cerr << "Syntax Error: expected string after 'import'\n";
+        (Lexer::tokens[static_cast<size_t>(i)].TokenType != Lexer::STRING &&
+         Lexer::tokens[static_cast<size_t>(i)].TokenType != Lexer::IDENTIFIER)) {
+        std::cerr << "Syntax Error: expected library name after 'import'\n";
         return;
     }
 

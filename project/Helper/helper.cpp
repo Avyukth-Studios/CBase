@@ -74,6 +74,13 @@ bool IsInvalidExpression(const ASTnode::Node& node)
 {
     return node.Type == ASTnode::DATA_TYPES && node.Value.empty() && node.Children.empty();
 }
+
+bool IsQualifiedNameToken(const Lexer::Tokens& token)
+{
+    return token.TokenType == Lexer::IDENTIFIER ||
+           (token.Value == "string" && token.TokenType == Lexer::STRING) ||
+           (token.Value == "int" && token.TokenType == Lexer::INT);
+}
 }
 
 ASTnode::Node Helper::parsePrimary(int& i)
@@ -117,50 +124,109 @@ ASTnode::Node Helper::parsePrimary(int& i)
         return expression;
     }
 
-    if (token.TokenType == Lexer::IDENTIFIER)
+    if (IsQualifiedNameToken(token))
     {
         ++i;
-        if (!Universal(i, {true, true, true, "("}))
-        {
-            ASTnode::Node identifier = ASTnode::MakeNode(ASTnode::IDENTIFIER, token.Value);
-            identifier.SourceFile = token.SourceFile;
-            identifier.Line = token.Line;
-            identifier.Column = token.Column;
-            return identifier;
-        }
-
-        ++i;
-        ASTnode::Node call = ASTnode::MakeNode(ASTnode::FUNCTION_CALL, token.Value);
-        call.SourceFile = token.SourceFile;
-        call.Line = token.Line;
-        call.Column = token.Column;
-        if (Universal(i, {true, true, true, ")"}))
+        ASTnode::Node expression = ASTnode::MakeNode(ASTnode::IDENTIFIER, token.Value);
+        expression.SourceFile = token.SourceFile;
+        expression.Line = token.Line;
+        expression.Column = token.Column;
+        if (Universal(i, {true, true, true, "("}))
         {
             ++i;
-            return call;
-        }
-
-        while (Universal(i, {true, true}))
-        {
-            ASTnode::Node argument = parseExpression(i);
-            if (IsInvalidExpression(argument))
+            ASTnode::Node call = ASTnode::MakeNode(ASTnode::FUNCTION_CALL, token.Value);
+            call.SourceFile = token.SourceFile;
+            call.Line = token.Line;
+            call.Column = token.Column;
+            if (!Universal(i, {true, true, true, ")"}))
+            {
+                while (Universal(i, {true, true}))
+                {
+                    ASTnode::Node argument = parseExpression(i);
+                    if (IsInvalidExpression(argument))
+                    {
+                        return invalid;
+                    }
+                    call.Children.push_back(argument);
+                    if (Universal(i, {true, true, true, ")"}))
+                    {
+                        break;
+                    }
+                    if (!Universal(i, {true, true, true, ","}))
+                    {
+                        return invalid;
+                    }
+                    ++i;
+                }
+            }
+            if (!Universal(i, {true, true, true, ")"}))
             {
                 return invalid;
             }
-            call.Children.push_back(argument);
-            if (Universal(i, {true, true, true, ","}))
-            {
-                ++i;
-                continue;
-            }
-            if (Universal(i, {true, true, true, ")"}))
-            {
-                ++i;
-                return call;
-            }
-            return invalid;
+            ++i;
+            expression = call;
         }
-        return invalid;
+
+        while (Universal(i, {true, true, true, "."}))
+        {
+            ++i;
+            if (!Universal(i, {true, true}) ||
+                !IsQualifiedNameToken(Lexer::tokens[static_cast<size_t>(i)]))
+            {
+                return invalid;
+            }
+
+            const Lexer::Tokens memberToken = Lexer::tokens[static_cast<std::size_t>(i)];
+            ++i;
+            if (Universal(i, {true, true, true, "("}))
+            {
+                ++i;
+                ASTnode::Node call = ASTnode::MakeNode(ASTnode::MEMBER_CALL, memberToken.Value);
+                call.SourceFile = memberToken.SourceFile;
+                call.Line = memberToken.Line;
+                call.Column = memberToken.Column;
+                call.Children.push_back(expression);
+                if (!Universal(i, {true, true, true, ")"}))
+                {
+                    while (Universal(i, {true, true}))
+                    {
+                        ASTnode::Node argument = parseExpression(i);
+                        if (IsInvalidExpression(argument))
+                        {
+                            return invalid;
+                        }
+                        call.Children.push_back(argument);
+                        if (Universal(i, {true, true, true, ")"}))
+                        {
+                            break;
+                        }
+                        if (!Universal(i, {true, true, true, ","}))
+                        {
+                            return invalid;
+                        }
+                        ++i;
+                    }
+                }
+                if (!Universal(i, {true, true, true, ")"}))
+                {
+                    return invalid;
+                }
+                ++i;
+                expression = call;
+            }
+            else
+            {
+                ASTnode::Node access =
+                    ASTnode::MakeNode(ASTnode::MEMBER_ACCESS, memberToken.Value);
+                access.SourceFile = memberToken.SourceFile;
+                access.Line = memberToken.Line;
+                access.Column = memberToken.Column;
+                access.Children.push_back(expression);
+                expression = access;
+            }
+        }
+
+        return expression;
     }
 
     ASTnode::Node_Properties literalType;

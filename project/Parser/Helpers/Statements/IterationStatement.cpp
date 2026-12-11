@@ -25,7 +25,7 @@ void IterationStatement::ParseWhileStatement(int &i, int &b)
     if ((condition.Value.empty() && condition.Children.empty()) ||
         !help.Universal(i, {true, true, true, "["}))
     {
-        std::cerr << "Syntax Error: expected while condition or missing '{'\n";
+        std::cerr << "Syntax Error: expected while condition or missing '['\n";
         return;
     }
     WhileStatementNode.Children.push_back(condition);
@@ -107,7 +107,7 @@ void IterationStatement::ParseForCondition(int &i, std::string input)
         return;
     }
     if (!help.Universal(i, {true, true, true, "["})) {
-        std::cerr << "Syntax Error: missing '{' after for loop header\n";
+        std::cerr << "Syntax Error: missing '[' after for loop header\n";
         return;
     }
     ForStatementNode.Children.push_back(help.parseBlock(i));

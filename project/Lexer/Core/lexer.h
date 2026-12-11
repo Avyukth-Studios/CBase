@@ -33,9 +33,10 @@ class Lexer
     inline static std::vector<std::string> Symbol{"->", "<", ">", "==", "=",  "!=", ">=", "<=", "[",
                                                   "]", "(", ")",  "||", "!",  "&&", ";", "++", "--",
                                                   "+=", "-=", "*=", "/=", "%=", "+", "-", "*", "/", "%",
-                                                  "\"\"", ",", "."};
+                                                  "\"\"", ",", ".", ":", "~"};
     inline static std::vector<std::string> Keywords{
-        "fn",   "if",   "else", "for",    "while", "match", "case", "break", "continue", "const", "global", "var",  "auto",  "return",   "import", "else if"};
+        "fn",   "if",   "else", "for",    "while", "match", "case", "break", "continue", "const", "global", "var",  "auto",  "return",   "import", "else if",
+        "class", "public", "private"};
     inline static std::vector<Tokens> tokens;
     inline static std::string CurrentFile;
     inline static size_t CurrentLine = 1;

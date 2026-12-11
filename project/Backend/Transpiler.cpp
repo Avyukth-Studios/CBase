@@ -1,10 +1,13 @@
 #include "Transpiler.h"
+#include "SemanticAnalyzer.h"
 
 #include <cctype>
 #include <cstdlib>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -107,6 +110,10 @@ class Generator
         {
             throw std::invalid_argument("Transpiler expected a PROGRAM root node");
         }
+        CBaseBackend::SemanticAnalyzer().Validate(program_);
+        BuildFunctionAliases();
+        BuildLibraryAliases();
+        CollectIdentifierNames(program_);
 
         output_ << "#include \"CBaseRuntime.h\"\n"
                    "#include <string>\n\n";
@@ -145,6 +152,9 @@ class Generator
   private:
     const Node& program_;
     mutable std::ostringstream output_;
+    std::unordered_map<std::string, std::string> functionAliases_;
+    std::unordered_map<std::string, std::string> libraryAliases_;
+    std::unordered_set<std::string> identifierNames_;
 
     static std::string CheckedIdentifier(const std::string& name, const char* role)
     {
@@ -185,6 +195,19 @@ class Generator
         {
             return "auto";
         }
+        const std::size_t templateStart = type.find('<');
+        if (templateStart != std::string::npos && type.back() == '>')
+        {
+            const std::string name = type.substr(0, templateStart);
+            const std::string argument =
+                type.substr(templateStart + 1, type.size() - templateStart - 2);
+            if (argument.empty() || argument.find(',') != std::string::npos)
+            {
+                throw std::runtime_error("Only single-parameter template types are supported: " +
+                                         type);
+            }
+            return CppType(name) + '<' + CppType(argument) + '>';
+        }
         if (IsIdentifier(type))
         {
             return type;
@@ -214,6 +237,107 @@ class Generator
         return *child;
     }
 
+    void BuildFunctionAliases()
+    {
+        for (const Node& child : program_.Children)
+        {
+            if (child.Type != NodeType::FUNCTION_DECL)
+            {
+                continue;
+            }
+            const Node* functionName = FindChild(child, NodeType::FUNCTION_NAME);
+            const Node* functionAlias = FindChild(child, NodeType::FUNCTION_ALIAS);
+            if (functionName != nullptr && functionAlias != nullptr &&
+                functionAlias->Value != functionName->Value)
+            {
+                functionAliases_[CheckedIdentifier(functionAlias->Value, "function alias")] =
+                    CheckedIdentifier(functionName->Value, "function name");
+            }
+        }
+    }
+
+    void BuildLibraryAliases()
+    {
+        static const std::unordered_set<std::string> libraries{
+            "string", "vector", "map", "fs", "io", "input", "path", "time", "random", "math"};
+        for (const Node& child : program_.Children)
+        {
+            if (child.Type != NodeType::IMPORT)
+            {
+                continue;
+            }
+            if (child.Children.size() != 2 ||
+                child.Children[0].Type != NodeType::STRING ||
+                child.Children[1].Type != NodeType::IDENTIFIER)
+            {
+                throw std::runtime_error("Malformed AST: invalid library import");
+            }
+            const std::string& module = child.Children[0].Value;
+            const std::string& alias = child.Children[1].Value;
+            if (libraries.find(module) == libraries.end())
+            {
+                throw std::runtime_error("Unknown CBase library: " + module);
+            }
+            const auto imported = libraryAliases_.emplace(alias, module);
+            if (!imported.second && imported.first->second != module)
+            {
+                throw std::runtime_error("CBase library alias is already used: " + alias);
+            }
+        }
+    }
+
+    std::string LibraryFunctionName(const std::string& name) const
+    {
+        const std::size_t separator = name.find('.');
+        if (separator == std::string::npos ||
+            name.find('.', separator + 1) != std::string::npos)
+        {
+            throw std::runtime_error("Invalid qualified library function: " + name);
+        }
+        const std::string alias = name.substr(0, separator);
+        const std::string function = name.substr(separator + 1);
+        const auto library = libraryAliases_.find(alias);
+        if (library == libraryAliases_.end())
+        {
+            throw std::runtime_error("CBase library is not imported: " + alias);
+        }
+        if (!IsIdentifier(function))
+        {
+            throw std::runtime_error("Invalid CBase library function: " + function);
+        }
+        if (library->second == "random" && function == "int")
+        {
+            return "cbase::random::integer";
+        }
+        if (library->second == "random" && function == "float")
+        {
+            return "cbase::random::floating";
+        }
+        return "cbase::" + library->second + "::" + function;
+    }
+
+    void CollectIdentifierNames(const Node& node)
+    {
+        if (IsIdentifier(node.Value))
+        {
+            identifierNames_.insert(node.Value);
+        }
+        for (const Node& child : node.Children)
+        {
+            CollectIdentifierNames(child);
+        }
+    }
+
+    std::string AutoParameterTypeName(std::size_t index) const
+    {
+        std::string name = "CBaseAutoParameterType" + std::to_string(index);
+        while (identifierNames_.find(name) != identifierNames_.end())
+        {
+            name += '_';
+        }
+        return name;
+    }
+
     static std::string FunctionReturnType(const Node& function, bool isMain)
     {
         if (isMain)
@@ -238,7 +362,7 @@ class Generator
         return CppType(returnType->Value);
     }
 
-    static std::string FunctionSignature(const Node& function, bool prototype)
+    std::string FunctionSignature(const Node& function, bool prototype) const
     {
         const Node& nameNode = RequireChild(function, NodeType::FUNCTION_NAME, "function name");
         const std::string name = CheckedIdentifier(nameNode.Value, "function name");
@@ -246,8 +370,9 @@ class Generator
         const std::string returnType = FunctionReturnType(function, isMain);
         const Node& arguments = RequireChild(function, NodeType::FUNCTION_ARGS, "function arguments");
 
-        std::ostringstream signature;
-        signature << returnType << ' ' << name << '(';
+        std::vector<std::string> argumentTypes;
+        std::vector<std::string> templateParameters;
+        argumentTypes.reserve(arguments.Children.size());
         for (std::size_t index = 0; index < arguments.Children.size(); ++index)
         {
             const Node& argument = arguments.Children[index];
@@ -256,16 +381,48 @@ class Generator
                 throw std::runtime_error("Malformed AST: invalid function argument");
             }
             const std::string type = CppType(argument.Children.front().Value);
-            if (type == "auto" || type == "void")
+            if (type == "void")
             {
-                throw std::runtime_error("auto and void function arguments are not supported");
+                throw std::runtime_error("void function arguments are not supported");
             }
+            if (type == "auto")
+            {
+                const std::string templateParameter =
+                    AutoParameterTypeName(templateParameters.size());
+                templateParameters.push_back(templateParameter);
+                argumentTypes.push_back(templateParameter);
+            }
+            else
+            {
+                argumentTypes.push_back(type);
+            }
+            CheckedIdentifier(argument.Value, "argument name");
+        }
+
+        std::ostringstream signature;
+        if (!templateParameters.empty())
+        {
+            signature << "template <";
+            for (std::size_t index = 0; index < templateParameters.size(); ++index)
+            {
+                if (index != 0)
+                {
+                    signature << ", ";
+                }
+                signature << "typename " << templateParameters[index];
+            }
+            signature << ">\n";
+        }
+        signature << returnType << ' ' << name << '(';
+        for (std::size_t index = 0; index < arguments.Children.size(); ++index)
+        {
+            const Node& argument = arguments.Children[index];
             const std::string argumentName = CheckedIdentifier(argument.Value, "argument name");
             if (index != 0)
             {
                 signature << ", ";
             }
-            signature << type << ' ' << argumentName;
+            signature << argumentTypes[index] << ' ' << argumentName;
         }
         signature << ')';
         if (prototype)
@@ -279,7 +436,11 @@ class Generator
     {
         for (const Node& child : program_.Children)
         {
-            if (child.Type == NodeType::ENUM_DECL)
+            if (child.Type == NodeType::CLASS_DECL)
+            {
+                EmitClass(child);
+            }
+            else if (child.Type == NodeType::ENUM_DECL)
             {
                 EmitEnum(child);
             }
@@ -336,6 +497,169 @@ class Generator
         output_ << "};\n\n";
     }
 
+    void EmitClass(const Node& node) const
+    {
+        if (node.Children.size() != 3 || node.Children[0].Type != NodeType::CLASS_NAME ||
+            node.Children[1].Type != NodeType::CLASS_TEMPLATE_PARAMS ||
+            node.Children[2].Type != NodeType::CLASS_BODY)
+        {
+            throw std::runtime_error("Malformed AST: invalid class declaration");
+        }
+
+        const std::string className =
+            CheckedIdentifier(node.Children[0].Value, "class name");
+        const Node& parameters = node.Children[1];
+        if (!parameters.Children.empty())
+        {
+            output_ << "template <";
+            for (std::size_t index = 0; index < parameters.Children.size(); ++index)
+            {
+                if (index != 0)
+                {
+                    output_ << ", ";
+                }
+                output_ << "typename "
+                        << CheckedIdentifier(parameters.Children[index].Value,
+                                             "template parameter");
+            }
+            output_ << ">\n";
+        }
+        output_ << "class " << className << "\n{\n";
+        for (const Node& section : node.Children[2].Children)
+        {
+            if (section.Type != NodeType::CLASS_ACCESS ||
+                (section.Value != "public" && section.Value != "private"))
+            {
+                throw std::runtime_error("Malformed AST: invalid class access section");
+            }
+            output_ << "    " << section.Value << ":\n";
+            for (const Node& member : section.Children)
+            {
+                if (member.Type == NodeType::CLASS_FIELD)
+                {
+                    if (member.Children.size() != 1 ||
+                        member.Children.front().Type != NodeType::TYPE)
+                    {
+                        throw std::runtime_error("Malformed AST: invalid class field");
+                    }
+                    output_ << "        " << CppType(member.Children.front().Value) << ' '
+                            << CheckedIdentifier(member.Value, "class field") << ";\n";
+                }
+                else if (member.Type == NodeType::FUNCTION_DECL)
+                {
+                    EmitClassMethod(member, className);
+                }
+                else
+                {
+                    throw std::runtime_error("Malformed AST: unsupported class member");
+                }
+            }
+        }
+        output_ << "};\n\n";
+    }
+
+    void EmitClassMethod(const Node& function, const std::string& className) const
+    {
+        const Node& name = RequireChild(function, NodeType::FUNCTION_NAME, "method name");
+        const Node& arguments = RequireChild(function, NodeType::FUNCTION_ARGS, "method arguments");
+        const Node& body = RequireChild(function, NodeType::FUNCTION_BODY, "method body");
+        const Node* returnType = FindChild(function, NodeType::TYPE);
+        const bool isConstructor = name.Value == className;
+        const bool isDestructor = name.Value == '~' + className;
+
+        std::vector<std::string> argumentTypes;
+        std::vector<std::string> templateParameters;
+        for (std::size_t index = 0; index < arguments.Children.size(); ++index)
+        {
+            const Node& argument = arguments.Children[index];
+            if (argument.Type != NodeType::DATA_TYPES || argument.Children.empty())
+            {
+                throw std::runtime_error("Malformed AST: invalid method argument");
+            }
+            std::string type = CppType(argument.Children.front().Value);
+            if (type == "auto")
+            {
+                const std::string parameter = AutoParameterTypeName(templateParameters.size());
+                templateParameters.push_back(parameter);
+                type = parameter;
+            }
+            if (type == "void")
+            {
+                throw std::runtime_error("void method arguments are not supported");
+            }
+            argumentTypes.push_back(type);
+        }
+        if (isDestructor && !arguments.Children.empty())
+        {
+            throw std::runtime_error("Destructors cannot take arguments");
+        }
+        if ((isConstructor || isDestructor) && returnType != nullptr)
+        {
+            throw std::runtime_error("Constructors and destructors cannot return a value");
+        }
+
+        output_ << "        ";
+        if (!templateParameters.empty())
+        {
+            output_ << "template <";
+            for (std::size_t index = 0; index < templateParameters.size(); ++index)
+            {
+                if (index != 0)
+                {
+                    output_ << ", ";
+                }
+                output_ << "typename " << templateParameters[index];
+            }
+            output_ << ">\n        ";
+        }
+        if (!isConstructor && !isDestructor)
+        {
+            output_ << (returnType == nullptr ? "void" : CppType(returnType->Value)) << ' ';
+        }
+        output_ << (isDestructor ? '~' + className
+                                 : (isConstructor ? className
+                                                  : CheckedIdentifier(name.Value, "method name")))
+                << '(';
+        for (std::size_t index = 0; index < arguments.Children.size(); ++index)
+        {
+            if (index != 0)
+            {
+                output_ << ", ";
+            }
+            output_ << argumentTypes[index] << ' '
+                    << CheckedIdentifier(arguments.Children[index].Value, "argument name");
+        }
+        output_ << ")\n        {\n";
+        EmitStatements(body.Children, 3, false);
+        output_ << "        }\n";
+    }
+
+    void EmitClassInstance(const Node& node, std::size_t depth) const
+    {
+        if (node.Children.size() < 2 || node.Children[0].Type != NodeType::TYPE ||
+            node.Children[1].Type != NodeType::IDENTIFIER)
+        {
+            throw std::runtime_error("Malformed AST: invalid class instance");
+        }
+        output_ << Indent(depth) << CppType(node.Children[0].Value) << ' '
+                << CheckedIdentifier(node.Children[1].Value, "instance name");
+        if (node.Children.size() == 2)
+        {
+            output_ << "{};\n";
+            return;
+        }
+        output_ << '(';
+        for (std::size_t index = 2; index < node.Children.size(); ++index)
+        {
+            if (index != 2)
+            {
+                output_ << ", ";
+            }
+            output_ << Expression(node.Children[index]);
+        }
+        output_ << ");\n";
+    }
+
     void EmitFunctionPrototypes()
     {
         bool emitted = false;
@@ -361,6 +685,10 @@ class Generator
             {
                 output_ << EmitVariableDeclaration(child) << '\n';
             }
+            else if (child.Type == NodeType::CLASS_INSTANCE)
+            {
+                EmitClassInstance(child, 0);
+            }
         }
         output_ << '\n';
     }
@@ -375,8 +703,10 @@ class Generator
             case NodeType::VARIABLE_DECL:
             case NodeType::FUNCTION_DECL:
             case NodeType::STRUCT_DECL:
+            case NodeType::CLASS_DECL:
             case NodeType::ENUM_DECL:
             case NodeType::IMPORT:
+            case NodeType::CLASS_INSTANCE:
                 break;
             default:
                 statements.push_back(&child);
@@ -474,7 +804,12 @@ class Generator
         case NodeType::VARIABLE_DECL:
             output_ << indent << EmitVariableDeclaration(node) << '\n';
             return;
+        case NodeType::CLASS_INSTANCE:
+            EmitClassInstance(node, depth);
+            return;
         case NodeType::FUNCTION_CALL:
+        case NodeType::MEMBER_CALL:
+        case NodeType::MEMBER_ACCESS:
             output_ << indent << Expression(node) << ";\n";
             return;
         case NodeType::OPERATOR:
@@ -599,7 +934,7 @@ class Generator
         output_ << Indent(depth) << "}\n";
     }
 
-    static std::string Expression(const Node& node)
+    std::string Expression(const Node& node) const
     {
         switch (node.Type)
         {
@@ -645,12 +980,64 @@ class Generator
             return OperatorExpression(node);
         case NodeType::FUNCTION_CALL:
         {
-            const std::string functionName = CheckedIdentifier(node.Value, "function name");
+            std::string functionName;
+            if (node.Value.find('.') != std::string::npos)
+            {
+                functionName = LibraryFunctionName(node.Value);
+            }
+            else
+            {
+                functionName = CheckedIdentifier(node.Value, "function name");
+                const auto alias = functionAliases_.find(functionName);
+                if (alias != functionAliases_.end())
+                {
+                    functionName = alias->second;
+                }
+            }
             std::ostringstream call;
-            call << (functionName == "print" ? "cbase::print" : functionName) << '(';
+            call << functionName << '(';
             for (std::size_t index = 0; index < node.Children.size(); ++index)
             {
                 if (index != 0)
+                {
+                    call << ", ";
+                }
+                call << Expression(node.Children[index]);
+            }
+            call << ')';
+            return call.str();
+        }
+        case NodeType::MEMBER_ACCESS:
+            if (node.Children.size() != 1)
+            {
+                throw std::runtime_error("Malformed AST: member access requires one receiver");
+            }
+            return Expression(node.Children.front()) + '.' +
+                   CheckedIdentifier(node.Value, "member name");
+        case NodeType::MEMBER_CALL:
+        {
+            if (node.Children.empty())
+            {
+                throw std::runtime_error("Malformed AST: member call has no receiver");
+            }
+            const Node& receiver = node.Children.front();
+            const auto imported = receiver.Type == NodeType::IDENTIFIER
+                                      ? libraryAliases_.find(receiver.Value)
+                                      : libraryAliases_.end();
+            std::ostringstream call;
+            if (imported != libraryAliases_.end())
+            {
+                call << LibraryFunctionName(receiver.Value + '.' + node.Value);
+            }
+            else
+            {
+                call << Expression(receiver) << '.'
+                     << CheckedIdentifier(node.Value, "method name");
+            }
+            call << '(';
+            for (std::size_t index = 1; index < node.Children.size(); ++index)
+            {
+                if (index != 1)
                 {
                     call << ", ";
                 }
@@ -697,7 +1084,7 @@ class Generator
         throw std::runtime_error("Unsupported operator: " + op);
     }
 
-    static std::string OperatorExpression(const Node& node)
+    std::string OperatorExpression(const Node& node) const
     {
         const std::string op = CheckedOperator(node.Value);
         if (node.Children.size() == 1 && (op == "++" || op == "--"))

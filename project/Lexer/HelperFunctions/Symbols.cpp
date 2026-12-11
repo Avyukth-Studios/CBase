@@ -19,7 +19,7 @@ void Lexer::Symbols(const std::string &input, std::size_t &i)
     }
     if (matchedSymbol != nullptr)
     {
-        Lexer::tokens.push_back({Lexer::SYMBOLS, *matchedSymbol});
+        Lexer::AddToken(Lexer::SYMBOLS, *matchedSymbol);
         i += matchedSymbol->size();
     }
 }

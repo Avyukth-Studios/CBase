@@ -1,6 +1,6 @@
 #include "../../../Include/includes.h"
-Helper help;
-Struct st;
+static Helper help;
+static Struct st;
 
 void Struct::ParseStructDeclaration(int& i) {
     StructNode = ASTnode::MakeNode(ASTnode::STRUCT_DECL, "");
@@ -97,7 +97,10 @@ void Struct::ParseVariableDeclStruct(int& i) {
         std::cerr << "Syntax Error: expected member type in struct\n";
         return;
     }
+    const std::string typeValue = Lexer::tokens[static_cast<size_t>(i)].Value;
     VariableDeclStruct.Type = ASTnode::DATA_TYPES;
+    VariableDeclStruct.Children.push_back(
+        ASTnode::MakeNode(ASTnode::DATA_TYPES, typeValue));
     ++i;
     // END
     if (!help.Universal(i, {true, true, false, ""})) {

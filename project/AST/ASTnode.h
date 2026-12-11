@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,14 @@ class ASTnode
     STRUCT_NAME,
     STRUCT_BODY,
 
+    CLASS_DECL,
+    CLASS_NAME,
+    CLASS_TEMPLATE_PARAMS,
+    CLASS_BODY,
+    CLASS_ACCESS,
+    CLASS_FIELD,
+    CLASS_INSTANCE,
+
     ENUM_DECL,
     ENUM_NAME,
     ENUM_VALUE,
@@ -40,6 +49,8 @@ class ASTnode
     FUNCTION_ARGS,
     FUNCTION_BODY,
     FUNCTION_CALL,
+    MEMBER_ACCESS,
+    MEMBER_CALL,
 
     VARIABLE_DECL,
 
@@ -59,6 +70,9 @@ class ASTnode
         Node_Properties Type;
         std::string Value;
         std::vector<Node> Children;
+        std::string SourceFile;
+        std::size_t Line = 0;
+        std::size_t Column = 0;
     };
 
     static ASTnode::Node MakeNode(ASTnode::Node_Properties type, const std::string& value);

@@ -21,9 +21,13 @@ Enum Declaration:
 
 ALSO same as C++ but using [] instead;
 
-import:
+Libraries:
+import string;
+import io as output;
 
-import "string";
+Call library functions with the imported name:
+string.length("hello");
+output.println("hello");
 
 misc:
 
@@ -35,4 +39,3 @@ if, else, for, while, else if:
 
 ALL same as C++ BUT using [] instead;
 
-ps: suggest low level syntax to make my language more low level

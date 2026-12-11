@@ -17,7 +17,8 @@ class Helper
     bool FindType(int &i, Lexer::Token expected);
     bool find(int &i);
     ASTnode::Node parseBlock(int &i);
-    
+    ASTnode::Node parseExpression(int& i, int minPrecedence = 0);
+    ASTnode::Node parsePrimary(int& i);
     ASTnode::Node parseCondition(int &i);
     ASTnode::Node ConditionNode = ASTnode::MakeNode(ASTnode::DATA_TYPES, "");
     ASTnode::Node Left = ASTnode::MakeNode(ASTnode::DATA_TYPES, "");

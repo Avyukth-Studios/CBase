@@ -1,6 +1,6 @@
 #include "../../../Include/includes.h"
 
-Helper help;
+static Helper help;
 void ControlFlowStatement::ParseIfStatement(int &i)
 {
     ControlFlowStatementNode = ASTnode::MakeNode(ASTnode::IF_STATEMENT, "");
@@ -12,7 +12,7 @@ void ControlFlowStatement::ParseIfStatement(int &i)
             return;
         }
         ASTnode::Node condition = help.parseCondition(i);
-        if (condition.Children.size() != 4)
+        if (condition.Value.empty() && condition.Children.empty())
         {
             std::cerr << "Syntax Error: expected expression\n";
             return;
@@ -44,7 +44,7 @@ void ControlFlowStatement::ParseElseIfStatement(int &i)
             return;
         }
         ASTnode::Node condition = help.parseCondition(i);
-        if (condition.Children.size() != 4)
+        if (condition.Value.empty() && condition.Children.empty())
         {
             std::cerr << "Syntax Error: expected expression\n";
             return;

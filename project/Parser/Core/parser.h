@@ -25,21 +25,32 @@ class Parser {
         std::unordered_map<std::string, std::pair<std::string, std::size_t>> FunctionAliases;
 };
 
+class ClassDeclaration
+{
+  public:
+    void ParseClassDeclaration(int& i);
+    void ParseClassField(int& i);
+    bool ParseClassInstance(int& i, ASTnode::Node& instance);
+    ASTnode::Node ClassNode = ASTnode::MakeNode(ASTnode::CLASS_DECL, "");
+    ASTnode::Node FieldNode = ASTnode::MakeNode(ASTnode::CLASS_FIELD, "");
+    std::string ClassName;
+};
+
 class ControlFlowStatement
 {
   public:
-    inline void ParseIfStatement(int &i);
-    inline void ParseElseStatement(int &i);
-    inline void ParseElseIfStatement(int &i);
+    void ParseIfStatement(int &i);
+    void ParseElseStatement(int &i);
+    void ParseElseIfStatement(int &i);
     ASTnode::Node ControlFlowStatementNode = ASTnode::MakeNode(ASTnode::IF_STATEMENT, "");
 };
 
 class IterationStatement
 {
   public:
-    inline void ParseWhileStatement(int &i, int &b);
-    inline void ParseForStatement(int &i, std::string input);
-    inline void ParseForCondition(int &i, std::string input);
+    void ParseWhileStatement(int &i, int &b);
+    void ParseForStatement(int &i, std::string input);
+    void ParseForCondition(int &i, std::string input);
     ASTnode::Node WhileStatementNode = ASTnode::MakeNode(ASTnode::WHILE_STATEMENT, "");
     ASTnode::Node ForStatementNode = ASTnode::MakeNode(ASTnode::FOR_STATEMENT, "");
     ASTnode::Node increment = ASTnode::MakeNode(ASTnode::OPERATOR, "++");
@@ -50,9 +61,9 @@ class JumpBasedStatements
 {
 
   public:
-    inline void ParseBreakStatement(int &i);
-    inline void ParseReturnStatement(int &i);
-    inline void ParseContinueStatement(int &i);
+    void ParseBreakStatement(int &i);
+    void ParseReturnStatement(int &i);
+    void ParseContinueStatement(int &i);
     ASTnode::Node BreakStatementNode = ASTnode::MakeNode(ASTnode::BREAK_STATEMENT, "");
     ASTnode::Node ReturnStatementNode = ASTnode::MakeNode(ASTnode::RETURN_STATEMENT, "");
     ASTnode::Node ContinueStatementNode = ASTnode::MakeNode(ASTnode::CONTINUE_STATEMENT, "");
@@ -62,11 +73,11 @@ class VariableDeclaration
 {
 
   public:
-    inline void ParseVarDecl(int &i);
-    inline void ParseIdentifier(int &i);
-    inline void ParseDataType(int& i);
-    inline void ParseValue(int& i);
-    inline void FunctionAndVariableValue(int& i);
+    void ParseVarDecl(int &i);
+    void ParseIdentifier(int &i);
+    void ParseDataType(int& i);
+    void ParseValue(int& i);
+    void FunctionAndVariableValue(int& i);
     ASTnode::Node VariableDeclarationNode = ASTnode::MakeNode(ASTnode::VARIABLE_DECL, "");
     ASTnode::Node Identifier = ASTnode::MakeNode(ASTnode::DATA_TYPES, "");
     ASTnode::Node DataType = ASTnode::MakeNode(ASTnode::DATA_TYPES, "");
@@ -77,17 +88,18 @@ class VariableDeclaration
 
 class ImportDeclaration {
     public:
-        inline void ParseImportDeclaration(int& i, const std::string& input);
+        void ParseImportDeclaration(int& i, const std::string& input);
         ASTnode::Node ImportDeclarationNode = ASTnode::MakeNode(ASTnode::IMPORT, "");
         ImportStmt Statement;
 };
 
 class FunctionDeclaration {
     public:
-        inline void ParseFunctionDeclaration(int& i);
-        inline bool ParseFunctionBody(int& i);
-        inline bool ParseArguments(int& i);
-        inline void ParseVariableDeclFunc(int& i);
+        void ParseFunctionDeclaration(int& i, bool allowTypedArguments = false,
+                                      const std::string& owningClass = "");
+        bool ParseFunctionBody(int& i);
+        bool ParseArguments(int& i, bool allowTypedArguments = false);
+        void ParseVariableDeclFunc(int& i, bool allowTypedArguments = false);
         ASTnode::Node FunctionDeclarationNode = ASTnode::MakeNode(ASTnode::FUNCTION_DECL, "");
         ASTnode::Node FunctionName = ASTnode::MakeNode(ASTnode::FUNCTION_NAME, "");
         ASTnode::Node FunctionAlias = ASTnode::MakeNode(ASTnode::FUNCTION_ALIAS, "");
@@ -98,17 +110,17 @@ class FunctionDeclaration {
 };
 class Enum {
     public:
-        inline void ParseEnumDeclaration(int& i);
-        inline void ParseEnumBody(int& i);
+        void ParseEnumDeclaration(int& i);
+        void ParseEnumBody(int& i);
         ASTnode::Node EnumName = ASTnode::MakeNode(ASTnode::ENUM_NAME, "");
         ASTnode::Node EnumBodyNames = ASTnode::MakeNode(ASTnode::ENUM_VALUE, "");
         ASTnode::Node EnumNode = ASTnode::MakeNode(ASTnode::ENUM_DECL, "");
 };
 class Struct {
     public:
-        inline void ParseStructDeclaration(int& i);
-        inline bool ParseStructBody(int& i);
-        inline void ParseVariableDeclStruct(int& i);
+        void ParseStructDeclaration(int& i);
+        bool ParseStructBody(int& i);
+        void ParseVariableDeclStruct(int& i);
         ASTnode::Node StructName = ASTnode::MakeNode(ASTnode::STRUCT_NAME, "");
         ASTnode::Node StructBody = ASTnode::MakeNode(ASTnode::STRUCT_BODY, "");
         ASTnode::Node StructNode = ASTnode::MakeNode(ASTnode::STRUCT_DECL, "");

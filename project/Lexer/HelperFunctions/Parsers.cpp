@@ -9,11 +9,32 @@ void Lexer::ParseString(const std::string &input, size_t &i)
     }
 
     ++i;
-    const size_t start = i;
-
+    std::string value;
     while (i < input.size() && input[i] != '"')
     {
-        ++i;
+        char character = input[i++];
+        if (character == '\\')
+        {
+            if (i >= input.size())
+            {
+                std::cerr << "Lexer Failed: unterminated string escape\n";
+                return;
+            }
+            switch (input[i++])
+            {
+            case 'n': character = '\n'; break;
+            case 'r': character = '\r'; break;
+            case 't': character = '\t'; break;
+            case '0': character = '\0'; break;
+            case '\\': character = '\\'; break;
+            case '"': character = '"'; break;
+            case '\'': character = '\''; break;
+            default:
+                std::cerr << "Lexer Failed: invalid string escape\n";
+                return;
+            }
+        }
+        value += character;
     }
 
     if (i >= input.size())
@@ -22,11 +43,8 @@ void Lexer::ParseString(const std::string &input, size_t &i)
         return;
     }
 
-    if (i < input.size())
-    {
-        Lexer::tokens.push_back({Lexer::STRING, input.substr(start, i - start)});
-        ++i;
-    }
+    Lexer::AddToken(Lexer::STRING, value);
+    ++i;
 }
 
 void Lexer::ParseInt(const std::string &input, size_t &i)
@@ -44,7 +62,7 @@ void Lexer::ParseInt(const std::string &input, size_t &i)
         ++i;
     }
 
-    Lexer::tokens.push_back({Lexer::INT, input.substr(start, i - start)});
+    Lexer::AddToken(Lexer::INT, input.substr(start, i - start));
 }
 
 void Lexer::ParseDouble(const std::string &input, size_t &i)
@@ -74,7 +92,7 @@ void Lexer::ParseDouble(const std::string &input, size_t &i)
         ++end;
     }
 
-    Lexer::tokens.push_back({Lexer::DOUBLE, input.substr(i, end - i)});
+    Lexer::AddToken(Lexer::DOUBLE, input.substr(i, end - i));
     i = end;
 }
 
@@ -94,12 +112,32 @@ void Lexer::ParseChar(const std::string &input, size_t &i)
         return;
     }
 
-    char ch = input[i];
-    ++i;
+    char ch = input[i++];
+    if (ch == '\\')
+    {
+        if (i >= input.size())
+        {
+            std::cerr << "Lexer Failed: unterminated char escape\n";
+            return;
+        }
+        switch (input[i++])
+        {
+        case 'n': ch = '\n'; break;
+        case 'r': ch = '\r'; break;
+        case 't': ch = '\t'; break;
+        case '0': ch = '\0'; break;
+        case '\\': ch = '\\'; break;
+        case '\'': ch = '\''; break;
+        case '"': ch = '"'; break;
+        default:
+            std::cerr << "Lexer Failed: invalid char escape\n";
+            return;
+        }
+    }
 
     if (i < input.size() && input[i] == '\'')
     {
-        Lexer::tokens.push_back({Lexer::CHAR, std::string(1, ch)});
+        Lexer::AddToken(Lexer::CHAR, std::string(1, ch));
         ++i;
     }
 }
@@ -122,6 +160,6 @@ void Lexer::ParseBool(const std::string &input, size_t &i)
     const std::string currentWord = input.substr(start, i - start);
     if (currentWord == "true" || currentWord == "false")
     {
-        Lexer::tokens.push_back({Lexer::BOOL, currentWord});
+        Lexer::AddToken(Lexer::BOOL, currentWord);
     }
 }

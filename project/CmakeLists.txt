@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.16)
+project(CBaseCompiler LANGUAGES CXX)
+
+add_executable(cbase
+    AST/ASTnode.cpp
+    Backend/Transpiler.cpp
+    Backend/SemanticAnalyzer.cpp
+    Compiler/main.cpp
+    Helper/helper.cpp
+    Lexer/Core/Lexer.cpp
+    Lexer/HelperFunctions/Keywords.cpp
+    Lexer/HelperFunctions/Parsers.cpp
+    Lexer/HelperFunctions/Symbols.cpp
+    Parser/Core/parser.cpp
+    Parser/Helpers/Declarations/EnumDecl.cpp
+    Parser/Helpers/Declarations/ClassDecl.cpp
+    Parser/Helpers/Declarations/FunctionDecl.cpp
+    Parser/Helpers/Declarations/ImportDeclarations.cpp
+    Parser/Helpers/Declarations/StructDecl.cpp
+    Parser/Helpers/Declarations/VariableDeclarations.cpp
+    Parser/Helpers/Statements/ControlFlowStatement.cpp
+    Parser/Helpers/Statements/IterationStatement.cpp
+    Parser/Helpers/Statements/JumpBasedStatements.cpp
+)
+
+target_compile_features(cbase PRIVATE cxx_std_17)
+target_include_directories(cbase PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/Backend
+)
+
+add_custom_command(TARGET cbase POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/Backend/CBaseRuntime.h"
+        "$<TARGET_FILE_DIR:cbase>/CBaseRuntime.h"
+    VERBATIM
+)

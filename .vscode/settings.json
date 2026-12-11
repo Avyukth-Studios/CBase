@@ -8,5 +8,14 @@
     "editor.suggestOnTriggerCharacters": false,
     "editor.inlineSuggest.enabled": false,
     "editor.parameterHints.enabled": false,
-    "editor.wordBasedSuggestions": "off"
+    "editor.wordBasedSuggestions": "off",
+    "cmake.sourceDirectory": "C:/Users/Avyuk/OneDrive/Documents/GitHub/Cmm-C--/project",
+    "files.exclude": {
+        "**/*": true,
+        "**/*/": false,
+        "**/*.cbase": false,
+        "**/*.txt": false,
+        "**/*.cpp": false,
+        "**/CMakeLists.txt": false
+    }
 }

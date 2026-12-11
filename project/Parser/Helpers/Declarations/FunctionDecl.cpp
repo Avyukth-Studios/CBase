@@ -1,7 +1,9 @@
 #include "../../../Include/includes.h"
+#include "../../Core/TypeParser.h"
 
-Helper help;
-void FunctionDeclaration::ParseFunctionDeclaration(int& i) {
+static Helper help;
+void FunctionDeclaration::ParseFunctionDeclaration(int& i, bool allowTypedArguments,
+                                                   const std::string& owningClass) {
     FunctionDeclarationNode = ASTnode::MakeNode(ASTnode::FUNCTION_DECL, "");
     FunctionName = ASTnode::MakeNode(ASTnode::FUNCTION_NAME, "");
     FunctionAlias = ASTnode::MakeNode(ASTnode::FUNCTION_ALIAS, "");
@@ -9,18 +11,38 @@ void FunctionDeclaration::ParseFunctionDeclaration(int& i) {
     Arguments = ASTnode::MakeNode(ASTnode::FUNCTION_ARGS, "");
     FunctionBody = ASTnode::MakeNode(ASTnode::FUNCTION_BODY, "");
 
-    if (!help.FindKeywords(i, "fn") ||
-        !help.Universal(i, {true, true}) ||
-        Lexer::tokens[static_cast<size_t> (i)].TokenType != Lexer::IDENTIFIER) {
+    if (!help.FindKeywords(i, "fn") || !help.Universal(i, {true, true})) {
         std::cerr << "Syntax Error: expected function name after 'fn'\n";
         return;
     }
-    FunctionName = ASTnode::MakeNode(
-        ASTnode::FUNCTION_NAME, Lexer::tokens[static_cast<size_t> (i)].Value);
+
+    const bool isDestructor = allowTypedArguments &&
+                             Lexer::tokens[static_cast<size_t>(i)].Value == "~";
+    if (isDestructor) {
+        ++i;
+        if (!help.Universal(i, {true, true}) ||
+            Lexer::tokens[static_cast<size_t>(i)].TokenType != Lexer::IDENTIFIER ||
+            Lexer::tokens[static_cast<size_t>(i)].Value != owningClass) {
+            std::cerr << "Syntax Error: destructor name must match its class\n";
+            return;
+        }
+        FunctionName = ASTnode::MakeNode(
+            ASTnode::FUNCTION_NAME, "~" + Lexer::tokens[static_cast<size_t>(i)].Value);
+    } else if (Lexer::tokens[static_cast<size_t>(i)].TokenType == Lexer::IDENTIFIER) {
+        FunctionName = ASTnode::MakeNode(
+            ASTnode::FUNCTION_NAME, Lexer::tokens[static_cast<size_t>(i)].Value);
+    } else {
+        std::cerr << "Syntax Error: expected function name after 'fn'\n";
+        return;
+    }
     FunctionAlias = ASTnode::MakeNode(ASTnode::FUNCTION_ALIAS, FunctionName.Value);
     ++i;
-    if (help.Universal(i, {true, true}) &&
+    if (!isDestructor && help.Universal(i, {true, true}) &&
         Lexer::tokens[static_cast<size_t>(i)].Value == "as") {
+        if (allowTypedArguments) {
+            std::cerr << "Syntax Error: class methods cannot have aliases\n";
+            return;
+        }
         ++i;
         if (!help.Universal(i, {true, true}) ||
             Lexer::tokens[static_cast<size_t>(i)].TokenType != Lexer::IDENTIFIER) {
@@ -30,43 +52,26 @@ void FunctionDeclaration::ParseFunctionDeclaration(int& i) {
         FunctionAlias.Value = Lexer::tokens[static_cast<size_t>(i)].Value;
         ++i;
     }
-    if (!ParseArguments(i)) {
-        std::cerr << "Syntax Error: invalid or missing function arguments\n";
+    if (!ParseArguments(i, allowTypedArguments)) {
+        return;
+    }
+    if (isDestructor && !Arguments.Children.empty()) {
+        std::cerr << "Syntax Error: destructors cannot take arguments\n";
         return;
     }
 
     if (help.FindKeywords(i, "->")) {
-        if (!help.Universal(i, {true, true})) {
-            std::cerr << "Syntax Error: unexpected end of input after '->'\n";
-            return;
-        }
-
-        const std::string& typeValue = Lexer::tokens[static_cast<size_t>(i)].Value;
-        std::string typeName;
-        if (typeValue == "int") {
-            typeName = "INT";
-        } else if (typeValue == "double") {
-            typeName = "DOUBLE";
-        } else if (typeValue == "bool") {
-            typeName = "BOOL";
-        } else if (typeValue == "char") {
-            typeName = "CHAR";
-        } else if (typeValue == "string") {
-            typeName = "STRING";
-        } else if (typeValue == "void") {
-            typeName = "VOID";
-        } else if (typeValue == "auto") {
-            typeName = "AUTO";
-        } else {
+        if (!CBaseParser::ParseType(i, ReturnType, true, true)) {
             std::cerr << "Syntax Error: invalid function return type\n";
             return;
         }
-        ReturnType = ASTnode::MakeNode(ASTnode::TYPE, typeName);
-        ++i;
+        if (isDestructor) {
+            std::cerr << "Syntax Error: destructors cannot declare a return type\n";
+            return;
+        }
     }
 
     if (!ParseFunctionBody(i)) {
-        std::cerr << "Syntax Error: invalid or unterminated function body\n";
         return;
     }
 
@@ -83,7 +88,7 @@ void FunctionDeclaration::ParseFunctionDeclaration(int& i) {
 
 bool FunctionDeclaration::ParseFunctionBody(int& i) {
     if (!help.Universal(i, {true, true, true, "["})) {
-        std::cerr << "Syntax Error: missing '{' after function declaration\n";
+        std::cerr << "Syntax Error: missing '[' after function declaration\n";
         return false;
     }
 
@@ -111,6 +116,17 @@ bool FunctionDeclaration::ParseFunctionBody(int& i) {
             nestedFunction.ParseFunctionDeclaration(i);
             if (nestedFunction.FunctionDeclarationNode.Children.size() >= 3) {
                 FunctionBody.Children.push_back(nestedFunction.FunctionDeclarationNode);
+            }
+        } else if (Lexer::tokens[static_cast<size_t>(i)].TokenType == Lexer::IDENTIFIER &&
+                   static_cast<size_t>(i) + 1 < Lexer::tokens.size() &&
+                   (Lexer::tokens[static_cast<size_t>(i) + 1].TokenType == Lexer::IDENTIFIER ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "<")) {
+            ClassDeclaration classDeclaration;
+            ASTnode::Node instance = ASTnode::MakeNode(ASTnode::CLASS_INSTANCE, "");
+            if (classDeclaration.ParseClassInstance(i, instance)) {
+                FunctionBody.Children.push_back(instance);
+            } else {
+                std::cerr << "Syntax Error: invalid class instance declaration\n";
             }
         } else if (currentValue == "enum") {
             enumDeclaration.ParseEnumDeclaration(i);
@@ -168,9 +184,35 @@ bool FunctionDeclaration::ParseFunctionBody(int& i) {
             if (jumpStatements.ContinueStatementNode.Value == "continue") {
                 FunctionBody.Children.push_back(jumpStatements.ContinueStatementNode);
             }
+        } else if ((Lexer::tokens[static_cast<size_t>(i)].TokenType == Lexer::IDENTIFIER ||
+                    (Lexer::tokens[static_cast<size_t>(i)].TokenType == Lexer::STRING &&
+                     currentValue == "string")) &&
+                   static_cast<size_t>(i) + 1 < Lexer::tokens.size() &&
+                   (Lexer::tokens[static_cast<size_t>(i) + 1].Value == "(" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "." ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "=" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "+=" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "-=" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "*=" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "/=" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "%=" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "++" ||
+                    Lexer::tokens[static_cast<size_t>(i) + 1].Value == "--")) {
+            ASTnode::Node statement = help.parseExpression(i);
+            if ((statement.Type != ASTnode::DATA_TYPES ||
+                 !statement.Value.empty() || !statement.Children.empty()) &&
+                static_cast<size_t>(i) < Lexer::tokens.size() &&
+                Lexer::tokens[static_cast<size_t>(i)].Value == ";") {
+                ++i;
+                FunctionBody.Children.push_back(statement);
+            } else {
+                std::cerr << "Syntax Error: invalid expression statement\n";
+            }
         } else if (currentValue == "[") {
             FunctionBody.Children.push_back(help.parseBlock(i));
         } else {
+            std::cerr << "Syntax Error: unexpected token in function body: "
+                      << currentValue << '\n';
             ++i;
         }
 
@@ -184,10 +226,10 @@ bool FunctionDeclaration::ParseFunctionBody(int& i) {
         ++i;
         return true;
     }
-    std::cerr << "Syntax Error: missing '}' after function body\n";
+    std::cerr << "Syntax Error: missing ']' after function body\n";
     return false;
 }
-bool FunctionDeclaration::ParseArguments(int& i)
+bool FunctionDeclaration::ParseArguments(int& i, bool allowTypedArguments)
 {
     if (!help.Universal(i, {true, true})) {
         std::cerr << "Syntax Error: unexpected end of input in function arguments\n";
@@ -211,12 +253,12 @@ bool FunctionDeclaration::ParseArguments(int& i)
     }
 
     while (true) {
-        if (!help.Universal(i, {false, false, true, "var"})) {
+        if (!allowTypedArguments && !help.Universal(i, {false, false, true, "var"})) {
             std::cerr << "Syntax Error: expected 'var' for function argument\n";
             return false;
         }
 
-        ParseVariableDeclFunc(i);
+        ParseVariableDeclFunc(i, allowTypedArguments);
         if (VariableDeclFunc.Value.empty()) {
             std::cerr << "Syntax Error: invalid function argument declaration\n";
             return false;
@@ -234,7 +276,7 @@ bool FunctionDeclaration::ParseArguments(int& i)
     }
 }
 
-void FunctionDeclaration::ParseVariableDeclFunc(int& i)
+void FunctionDeclaration::ParseVariableDeclFunc(int& i, bool allowTypedArguments)
 {
     VariableDeclFunc = ASTnode::MakeNode(ASTnode::DATA_TYPES, "");
 
@@ -242,35 +284,24 @@ void FunctionDeclaration::ParseVariableDeclFunc(int& i)
         std::cerr << "Syntax Error: unexpected end of input in function argument\n";
         return;
     }
-    if (!help.Universal(i, {false, false, true, "var"})) {
+    const bool hasVar = help.Universal(i, {false, false, true, "var"});
+    if (!hasVar && !allowTypedArguments) {
         std::cerr << "Syntax Error: expected 'var' in function argument\n";
         return;
     }
-    ++i;
-
-    if (!help.Universal(i, {true, true})) {
-        std::cerr << "Syntax Error: unexpected end of input after 'var' in function argument\n";
-        return;
+    if (hasVar) {
+        ++i;
     }
 
-    const bool isType =
-        help.Universal(i, {false, false, true, "auto"}) ||
-        help.Universal(i, {false, false, true, "int"}) ||
-        help.Universal(i, {false, false, true, "double"}) ||
-        help.Universal(i, {false, false, true, "bool"}) ||
-        help.Universal(i, {false, false, true, "string"}) ||
-        help.Universal(i, {false, false, true, "char"});
-    if (!isType) {
+    ASTnode::Node type = ASTnode::MakeNode(ASTnode::TYPE, "");
+    if (!CBaseParser::ParseType(i, type, true, false)) {
         std::cerr << "Syntax Error: expected argument type\n";
         return;
     }
-
-    const std::string typeValue = Lexer::tokens[static_cast<size_t> (i)].Value;
     VariableDeclFunc.Type = ASTnode::DATA_TYPES;
-    VariableDeclFunc.Children.push_back(ASTnode::MakeNode(ASTnode::DATA_TYPES, typeValue));
-    ++i;
+    VariableDeclFunc.Children.push_back(type);
 
-    if (!help.Universal(i, {true, true, false, ""})) {
+    if (i < 0 || static_cast<size_t>(i) >= Lexer::tokens.size()) {
         std::cerr << "Syntax Error: unexpected end of input after argument type\n";
         return;
     }

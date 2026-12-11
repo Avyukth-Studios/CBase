@@ -1,8 +1,8 @@
 #include "../../../Include/includes.h"
 
-Helper help;
-VariableDeclaration vd;
-FunctionDeclaration fd;
+static Helper help;
+static VariableDeclaration vd;
+static FunctionDeclaration fd;
 
 void VariableDeclaration::ParseVarDecl(int &i)
 {
@@ -132,6 +132,16 @@ void VariableDeclaration::ParseValue(int &i)
         return;
     }
 
+    const int valueStart = i;
+    Value = help.parseExpression(i);
+    if (i > valueStart &&
+        (Value.Type != ASTnode::DATA_TYPES || !Value.Value.empty() || !Value.Children.empty()))
+    {
+        VariableDeclarationNode.Children.push_back(Value);
+        return;
+    }
+
+    i = valueStart;
     if (Lexer::tokens[i].TokenType == Lexer::INT)
     {
         Value = ASTnode::MakeNode(ASTnode::INT, Lexer::tokens[i].Value);
